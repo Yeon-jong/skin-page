@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8" />
+    <title>피부 증상 분류기 (Teachable Machine)</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 600px;
+            margin: 40px auto;
+            padding: 0 16px;
+            line-height: 1.5;
+        }
+        h1 {
+            font-size: 24px;
+            margin-bottom: 8px;
+        }
+        .description {
+            font-size: 14px;
+            color: #555;
+            margin-bottom: 16px;
+        }
+        .upload-box {
+            border: 1px solid #ddd;
+            padding: 16px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+        }
+        #preview {
+            max-width: 100%;
+            max-height: 300px;
+            display: none;
+            margin-top: 12px;
+            border-radius: 8px;
+            border: 1px solid #eee;
+        }
+        #result-container {
+            margin-top: 16px;
+        }
+        .result-line {
+            padding: 4px 0;
+            font-size: 14px;
+        }
+        .top-class {
+            font-weight: bold;
+            font-size: 16px;
+        }
+        .loading {
+            font-size: 14px;
+            color: #777;
+        }
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <h1>피부 증상 분류기</h1>
+    <p class="description">
+        이미지를 업로드하면 Teachable Machine으로 학습한 모델이<br />
+        <b>건선 / 아토피 / 여드름 / 정상</b> 중 어디에 가까운지 예측합니다.
+    </p>
+
+    <div class="upload-box">
+        <label for="imageUpload">이미지 선택 (jpg, png 등):</label><br />
+        <input type="file" id="imageUpload" accept="image/*" />
+        <img id="preview" alt="미리보기" />
+        <p id="status" class="loading hidden">모델 불러오는 중...</p>
+    </div>
+
+    <div id="result-container"></div>
+
+    <!-- TensorFlow.js & Teachable Machine Image 라이브러리 -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+
+    <script>
+        // Teachable Machine에서 받은 모델 폴더 경로
+        // index.html과 같은 폴더 안에 "my_model" 폴더가 있다고 가정
+        const MODEL_URL = "./my_model/";
+
+        let model;
+        let maxPredictions;
+        let modelLoaded = false;
+
+        const imageUpload = document.getElementById("imageUpload");
+        const previewImg = document.getElementById("preview");
+        const resultContainer = document.getElementById("result-container");
+        const statusText = document.getElementById("status");
+
+        // 페이지가 열리면 바로 모델 로딩 시작
+        window.addEventListener("load", async () => {
+            try {
+                statusText.classList.remove("hidden");
+                statusText.textContent = "모델을 불러오는 중입니다. 잠시만 기다려 주세요...";
+
+                const modelURL = MODEL_URL + "model.json";
+                const metadataURL = MODEL_URL + "metadata.json";
+
+                model = await tmImage.load(modelURL, metadataURL);
+                maxPredictions = model.getTotalClasses();
+
+                modelLoaded = true;
+                statusText.textContent = "모델 로딩 완료! 이미지를 업로드해 주세요.";
+                setTimeout(() => statusText.classList.add("hidden"), 1500);
+            } catch (err) {
+                console.error(err);
+                statusText.textContent = "모델을 불러오는 데 실패했습니다. 경로를 확인해 주세요.";
+            }
+        });
+
+        // 파일이 선택되면 호출
+        imageUpload.addEventListener("change", async (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            if (!modelLoaded) {
+                statusText.classList.remove("hidden");
+                statusText.textContent = "아직 모델이 다 안 불러와졌습니다. 잠시만 기다려 주세요.";
+                return;
+            }
+
+            // 이미지 미리보기
+            const imageURL = URL.createObjectURL(file);
+            previewImg.src = imageURL;
+            previewImg.style.display = "block";
+
+            // 이미지가 실제로 로드된 뒤에 예측 실행
+            previewImg.onload = async () => {
+                URL.revokeObjectURL(imageURL); // 메모리 정리
+                await predictImage(previewImg);
+            };
+        });
+
+        // 업로드된 이미지를 모델에 넣어서 예측
+        async function predictImage(imageElement) {
+            try {
+                statusText.classList.remove("hidden");
+                statusText.textContent = "예측 중입니다...";
+
+                // model.predict는 HTMLImageElement도 받을 수 있음
+                const prediction = await model.predict(imageElement);
+
+                // 결과 정렬(확률 높은 순)
+                prediction.sort((a, b) => b.probability - a.probability);
+
+                // 가장 확률 높은 클래스
+                const top = prediction[0];
+
+                // 화면에 출력
+                resultContainer.innerHTML = "";
+
+                const topLine = document.createElement("div");
+                topLine.className = "result-line top-class";
+                topLine.textContent =
+                    `가장 가까운 진단: ${top.className} (확률 ${(top.probability * 100).toFixed(1)}%)`;
+                resultContainer.appendChild(topLine);
+
+                const detailTitle = document.createElement("div");
+                detailTitle.className = "result-line";
+                detailTitle.textContent = "전체 예측 결과:";
+                resultContainer.appendChild(detailTitle);
+
+                prediction.forEach((p) => {
+                    const line = document.createElement("div");
+                    line.className = "result-line";
+                    line.textContent = `${p.className}: ${(p.probability * 100).toFixed(1)}%`;
+                    resultContainer.appendChild(line);
+                });
+
+                statusText.classList.add("hidden");
+            } catch (err) {
+                console.error(err);
+                statusText.classList.remove("hidden");
+                statusText.textContent = "예측 중 오류가 발생했습니다. 콘솔을 확인해 주세요.";
+            }
+        }
+    </script>
+</body>
+</html>
